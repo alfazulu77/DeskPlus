@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- desktop del PC con il puntatore -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M33,30h42a5,5 0 0 1 5,5v28a5,5 0 0 1 -5,5h-42a5,5 0 0 1 -5,-5v-28a5,5 0 0 1 5,-5z" />
+    <path android:fillColor="#FF173B63" android:pathData="M34.5,34.5h39a2,2 0 0 1 2,2v25a2,2 0 0 1 -2,2h-39a2,2 0 0 1 -2,-2v-25a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M49,68h10l1.5,6h5.5a2,2 0 0 1 0,4h-24a2,2 0 0 1 0,-4h5.5z" />
+    <path android:fillColor="#FF3DDC97" android:pathData="M36,38.5h12v3h-12z" />
+    <path android:fillColor="#FF9FB3C8" android:pathData="M36,44.5h8v3h-8z" />
+    <path android:fillColor="#FFFF8A3D" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.4" android:strokeLineJoin="round" android:pathData="M55,43l0,24.5l5.8,-5.4l4,9.3l5.2,-2.3l-4,-9.1l7.9,-0.4z" />
+</vector>

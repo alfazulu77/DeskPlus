@@ -1,0 +1,45 @@
+# DeskPlus — v1.0 (1)
+
+Desktop remoto per Android: vedi e comandi i tuoi PC **Linux** nella rete di casa, tramite **VNC**.
+Nessuna libreria esterna, nessuna pubblicità, nessun server di mezzo.
+
+## Funzioni
+- **Più computer salvati**, con indicazione se sono accesi (controllo ogni 5 s).
+- **Accensione da remoto** (Wake-on-LAN) e avviso quando il PC risponde.
+- **Schermo, mouse e tastiera**: modo Touchpad (il dito sposta il puntatore) o Dito (tocchi il punto), zoom, rotella,
+  trascinamento, lettere accentate, barra con Ctrl, Alt, Shift, Super, Esc, frecce, F1–F12.
+- **Collegamento lento**: meno colori, utile fuori casa attraverso la VPN.
+
+## Preparare il PC
+Copia sul PC [`pc-linux/prepara-pc.sh`](pc-linux/prepara-pc.sh) e lancialo nel terminale del desktop, senza sudo:
+
+```
+bash prepara-pc.sh
+```
+
+Sulle sessioni X11 installa e avvia `x11vnc`; su Wayland usa `w0vncserver` (TigerVNC 1.16+) o indica cosa fare con KDE.
+Alla fine mostra indirizzo e MAC da scrivere nell'app. Gli stessi passi, a mano, sono in **Guida** nell'app.
+
+Accessi gestiti: password VNC («VncAuth») o nessuna password. RDP non è gestito.
+
+**Wake-on-LAN** va attivato nel BIOS e sulla scheda di rete; funziona in genere solo con il PC via cavo e il telefono sulla rete di casa.
+
+## Sicurezza
+- Le password sono cifrate con una chiave del Keystore di Android e restano sul telefono (escluse dal backup).
+- VNC **non cifra** il traffico e usa solo i primi 8 caratteri della password: va usato in casa o in VPN.
+  Non aprire la porta 5900 sul router.
+
+## Installazione
+Scarica l'APK da **Actions → Compila APK → ultima esecuzione → artefatto DeskPlus-apk**. Serve Android 8.0 o successivo.
+
+## Firma fissa
+4 Secrets (Settings → Secrets and variables → Actions): `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+Senza, l'APK si firma con la chiave di debug e la versione non ha la **k** finale. Non caricare mai la chiave nel repository.
+
+## Versione
+In `app/build.gradle.kts` aumenta `appVersion` e `appCode` a ogni aggiornamento; la data si mette da sola.
+
+- **v1.0 (1)**: prima versione.
+
+## Licenza
+[MIT](LICENSE) — © 2026 alfazulu77

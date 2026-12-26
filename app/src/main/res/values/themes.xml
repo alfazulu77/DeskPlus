@@ -1,0 +1,16 @@
+<resources>
+    <style name="Tema" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#FF1F5FA8</item>
+        <item name="android:statusBarColor">#FFF3F6FA</item>
+        <item name="android:navigationBarColor">#FFF3F6FA</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">@color/sfondo</item>
+    </style>
+    <!-- schermo del PC: nero e a tutto schermo -->
+    <style name="TemaSessione" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#FF7DB8F0</item>
+        <item name="android:statusBarColor">#00000000</item>
+        <item name="android:navigationBarColor">#00000000</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>
