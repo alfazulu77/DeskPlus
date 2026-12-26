@@ -34,7 +34,8 @@ Scarica l'APK da **Actions → Compila APK → ultima esecuzione → artefatto D
 
 ## Firma fissa
 4 Secrets (Settings → Secrets and variables → Actions): `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
-Senza, l'APK si firma con la chiave di debug e la versione non ha la **k** finale. Non caricare mai la chiave nel repository.
+I primi due bastano: senza `KEY_ALIAS` vale `deskplus`, senza `KEY_PASSWORD` vale la password del keystore.
+Senza chiave l'APK si firma con la chiave di debug e la versione non ha la **k** finale. Non caricare mai la chiave nel repository.
 
 ## Versione
 In `app/build.gradle.kts` aumenta `appVersion` e `appCode` a ogni aggiornamento; la data si mette da sola.
