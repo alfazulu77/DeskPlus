@@ -19,12 +19,6 @@ import java.util.zip.Inflater
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 
-/** Errore con un messaggio già pronto da mostrare. */
-open class VncErrore(m: String) : IOException(m)
-
-/** Il PC chiede una password (mancante o sbagliata). */
-class VncPassword(m: String) : VncErrore(m)
-
 /**
  * Client VNC (protocollo RFB 3.3 / 3.7 / 3.8) senza librerie esterne e senza dipendenze da Android.
  * Accessi: nessuna password o password VNC. Codifiche: ZRLE, Hextile, RRE, CopyRect, Raw.
@@ -34,20 +28,13 @@ class Vnc(
     private val porta: Int,
     private val password: String,
     private val leggero: Boolean,
-    private val ascolto: Ascolto
-) {
-    /** Tutte le chiamate arrivano dal thread di rete. */
-    interface Ascolto {
-        fun dimensione(w: Int, h: Int)
-        fun aggiornato(x: Int, y: Int, w: Int, h: Int)
-        fun cursore(pixel: IntArray, w: Int, h: Int, px: Int, py: Int)
-    }
-
-    @Volatile var larghezza = 0; private set
-    @Volatile var altezza = 0; private set
+    private val ascolto: Remoto.Ascolto
+) : Remoto {
+    @Volatile override var larghezza = 0; private set
+    @Volatile override var altezza = 0; private set
     @Volatile var nome = ""; private set
     /** Schermo del PC, un intero ARGB per punto. */
-    @Volatile var pixel = IntArray(0); private set
+    @Volatile override var pixel = IntArray(0); private set
 
     private val presa = Socket()
     private lateinit var ing: DataInputStream
@@ -62,7 +49,7 @@ class Vnc(
     // ------------------------------------------------------------------ vita del collegamento
 
     /** Collega e resta in ascolto: ritorna solo dopo chiudi(), altrimenti lancia un errore. */
-    fun esegui() {
+    override fun esegui() {
         var scrittore: Thread? = null
         try {
             presa.tcpNoDelay = true
@@ -87,22 +74,22 @@ class Vnc(
         }
     }
 
-    fun chiudi() {
+    override fun chiudi() {
         chiuso = true
         // la chiusura della presa può toccare la rete: mai sul thread dell'interfaccia
         Thread { try { presa.close() } catch (_: IOException) {} }.start()
     }
 
     private fun spiega(e: Exception): IOException = when (e) {
-        is VncErrore -> e
-        is UnknownHostException -> VncErrore("Indirizzo «$host» non trovato")
-        is ConnectException, is NoRouteToHostException -> VncErrore(
+        is ErroreRemoto -> e
+        is UnknownHostException -> ErroreRemoto("Indirizzo «$host» non trovato")
+        is ConnectException, is NoRouteToHostException -> ErroreRemoto(
             "Il PC $host non accetta collegamenti sulla porta $porta.\nControlla che sia acceso e che il server VNC sia avviato.")
-        is SocketTimeoutException -> VncErrore("Il PC $host non risponde.\nControlla che sia acceso e che il telefono sia nella rete di casa.")
-        is EOFException -> VncErrore("Il PC ha chiuso il collegamento")
-        is DataFormatException -> VncErrore("Dati dello schermo non validi")
-        is IOException -> VncErrore("Collegamento interrotto")
-        else -> VncErrore("Errore: ${e.message ?: e.javaClass.simpleName}")
+        is SocketTimeoutException -> ErroreRemoto("Il PC $host non risponde.\nControlla che sia acceso e che il telefono sia nella rete di casa.")
+        is EOFException -> ErroreRemoto("Il PC ha chiuso il collegamento")
+        is DataFormatException -> ErroreRemoto("Dati dello schermo non validi")
+        is IOException -> ErroreRemoto("Collegamento interrotto")
+        else -> ErroreRemoto("Errore: ${e.message ?: e.javaClass.simpleName}")
     }
 
     // ------------------------------------------------------------------ accesso
@@ -111,7 +98,7 @@ class Vnc(
         val b = ByteArray(12)
         ing.readFully(b)
         val v = String(b, Charsets.ISO_8859_1)
-        if (!Regex("RFB \\d{3}\\.\\d{3}\n").matches(v)) throw VncErrore("Su $host:$porta non risponde un server VNC")
+        if (!Regex("RFB \\d{3}\\.\\d{3}\n").matches(v)) throw ErroreRemoto("Su $host:$porta non risponde un server VNC")
         val maggiore = v.substring(4, 7).toInt(); val minore = v.substring(8, 11).toInt()
         val vers = if (maggiore > 3 || minore >= 8) 8 else if (minore == 7) 7 else 3
         usc.write("RFB 003.00$vers\n".toByteArray(Charsets.ISO_8859_1))
@@ -119,11 +106,11 @@ class Vnc(
         val tipo: Int
         if (vers == 3) {
             tipo = ing.readInt()
-            if (tipo == 0) throw VncErrore("Il PC rifiuta il collegamento: ${motivo()}")
+            if (tipo == 0) throw ErroreRemoto("Il PC rifiuta il collegamento: ${motivo()}")
             if (tipo != 1 && tipo != 2) throw nonGestito(listOf(tipo))
         } else {
             val n = ing.readUnsignedByte()
-            if (n == 0) throw VncErrore("Il PC rifiuta il collegamento: ${motivo()}")
+            if (n == 0) throw ErroreRemoto("Il PC rifiuta il collegamento: ${motivo()}")
             val offerti = List(n) { ing.readUnsignedByte() }
             tipo = when {
                 2 in offerti && password.isNotEmpty() -> 2
@@ -131,11 +118,11 @@ class Vnc(
                 2 in offerti -> 2
                 else -> throw nonGestito(offerti)
             }
-            if (tipo == 2 && password.isEmpty()) throw VncPassword("Il PC chiede la password VNC")
+            if (tipo == 2 && password.isEmpty()) throw ErrorePassword("Il PC chiede la password VNC")
             usc.writeByte(tipo)
         }
         if (tipo == 2) {
-            if (password.isEmpty()) throw VncPassword("Il PC chiede la password VNC")
+            if (password.isEmpty()) throw ErrorePassword("Il PC chiede la password VNC")
             val sfida = ByteArray(16)
             ing.readFully(sfida)
             usc.write(rispostaPassword(sfida, password))
@@ -144,8 +131,8 @@ class Vnc(
             if (ing.readInt() != 0) {
                 val perche = if (vers == 8) motivo() else ""
                 if (tipo == 2 && !perche.contains("too many", true))
-                    throw VncPassword("Password VNC non corretta")
-                throw VncErrore("Accesso rifiutato dal PC" + if (perche.isEmpty()) "" else ": $perche")
+                    throw ErrorePassword("Password VNC non corretta")
+                throw ErroreRemoto("Accesso rifiutato dal PC" + if (perche.isEmpty()) "" else ": $perche")
             }
         }
     }
@@ -156,7 +143,7 @@ class Vnc(
         return ByteArray(n).also { ing.readFully(it) }.toString(Charsets.UTF_8)
     }
 
-    private fun nonGestito(t: List<Int>) = VncErrore(
+    private fun nonGestito(t: List<Int>) = ErroreRemoto(
         "Il server VNC del PC usa solo un tipo di accesso che DeskPlus non gestisce (${t.joinToString()}).\n" +
             "Sul PC attiva l'accesso con password VNC («VncAuth»): vedi la guida nell'app.")
 
@@ -165,7 +152,7 @@ class Vnc(
         val w = ing.readUnsignedShort(); val h = ing.readUnsignedShort()
         salta(16)
         val n = ing.readInt()
-        if (n < 0 || n > 65536) throw VncErrore("Risposta del PC non valida")
+        if (n < 0 || n > 65536) throw ErroreRemoto("Risposta del PC non valida")
         nome = ByteArray(n).also { ing.readFully(it) }.toString(Charsets.UTF_8)
 
         val m = ByteArrayOutputStream(); val o = DataOutputStream(m)
@@ -214,19 +201,19 @@ class Vnc(
     private fun chiedi(incrementale: Boolean) { coda.offer(richiesta(incrementale, 0, 0, larghezza, altezza)) }
 
     /** In secondo piano non si chiedono più immagini (niente dati e batteria sprecati). */
-    fun mostra(si: Boolean) = synchronized(blocco) {
+    override fun mostra(si: Boolean) = synchronized(blocco) {
         attivo = si
         if (si && sospesa) { sospesa = false; chiedi(true) }
     }
 
     /** Bottoni: 1 sinistro, 2 centrale, 4 destro, 8/16 rotella su/giù, 32/64 rotella sinistra/destra. */
-    fun mouse(x: Int, y: Int, bottoni: Int) {
+    override fun mouse(x: Int, y: Int, bottoni: Int) {
         if (larghezza == 0 || altezza == 0) return
         val a = x.coerceIn(0, larghezza - 1); val b = y.coerceIn(0, altezza - 1)
         coda.offer(byteArrayOf(5, bottoni.toByte(), (a shr 8).toByte(), a.toByte(), (b shr 8).toByte(), b.toByte()))
     }
 
-    fun tasto(sim: Int, giu: Boolean) {
+    override fun tasto(sim: Int, giu: Boolean) {
         coda.offer(byteArrayOf(4, if (giu) 1 else 0, 0, 0,
             (sim shr 24).toByte(), (sim shr 16).toByte(), (sim shr 8).toByte(), sim.toByte()))
     }
@@ -239,7 +226,7 @@ class Vnc(
             1 -> { salta(3); salta(ing.readUnsignedShort() * 6) }
             2 -> {}
             3 -> { salta(3); salta(Math.abs(ing.readInt())) }
-            else -> throw VncErrore("Messaggio del PC non riconosciuto ($t)")
+            else -> throw ErroreRemoto("Messaggio del PC non riconosciuto ($t)")
         }
     }
 
@@ -263,14 +250,14 @@ class Vnc(
                     continue
                 }
             }
-            if (x + w > larghezza || y + h > altezza) throw VncErrore("Dati dello schermo non validi")
+            if (x + w > larghezza || y + h > altezza) throw ErroreRemoto("Dati dello schermo non validi")
             when (c) {
                 RAW -> raw(x, y, w, h)
                 COPYRECT -> copia(x, y, w, h)
                 RRE -> rre(x, y, w, h)
                 HEXTILE -> hextile(x, y, w, h)
                 ZRLE -> zrle(x, y, w, h)
-                else -> throw VncErrore("Codifica dello schermo non gestita ($c)")
+                else -> throw ErroreRemoto("Codifica dello schermo non gestita ($c)")
             }
             if (w > 0 && h > 0) ascolto.aggiornato(x, y, w, h)
         }
@@ -278,7 +265,7 @@ class Vnc(
     }
 
     private fun ridimensiona(w: Int, h: Int) {
-        if (w == 0 || h == 0 || w.toLong() * h > 64_000_000L) throw VncErrore("Dimensione dello schermo non valida (${w}×$h)")
+        if (w == 0 || h == 0 || w.toLong() * h > 64_000_000L) throw ErroreRemoto("Dimensione dello schermo non valida (${w}×$h)")
         pixel = IntArray(w * h) { NERO }
         larghezza = w; altezza = h
         ascolto.dimensione(w, h)
@@ -319,7 +306,7 @@ class Vnc(
 
     private fun copia(x: Int, y: Int, w: Int, h: Int) {
         val sx = ing.readUnsignedShort(); val sy = ing.readUnsignedShort()
-        if (sx + w > larghezza || sy + h > altezza) throw VncErrore("Dati dello schermo non validi")
+        if (sx + w > larghezza || sy + h > altezza) throw ErroreRemoto("Dati dello schermo non validi")
         val righe = if (sy < y) (h - 1 downTo 0) else (0 until h)
         for (r in righe) System.arraycopy(pixel, (sy + r) * larghezza + sx, pixel, (y + r) * larghezza + x, w)
     }
@@ -329,7 +316,7 @@ class Vnc(
     }
 
     private fun dentro(x: Int, y: Int, w: Int, h: Int, mw: Int, mh: Int) {
-        if (x < 0 || y < 0 || x + w > mw || y + h > mh) throw VncErrore("Dati dello schermo non validi")
+        if (x < 0 || y < 0 || x + w > mw || y + h > mh) throw ErroreRemoto("Dati dello schermo non validi")
     }
 
     private fun rre(x: Int, y: Int, w: Int, h: Int) {
@@ -374,7 +361,7 @@ class Vnc(
     private fun zu8(): Int {
         if (zp == zn) {
             zn = zlib.inflate(zb); zp = 0
-            if (zn == 0) throw VncErrore("Dati dello schermo non validi")
+            if (zn == 0) throw ErroreRemoto("Dati dello schermo non validi")
         }
         return zb[zp++].toInt() and 255
     }
@@ -390,7 +377,7 @@ class Vnc(
 
     private fun zrle(x: Int, y: Int, w: Int, h: Int) {
         val n = ing.readInt()
-        if (n < 0 || n > 256 * 1024 * 1024) throw VncErrore("Dati dello schermo non validi")
+        if (n < 0 || n > 256 * 1024 * 1024) throw ErroreRemoto("Dati dello schermo non validi")
         zlib.setInput(leggi(n), 0, n)
         zp = 0; zn = 0
         for (ty in y until y + h step 64) for (tx in x until x + w step 64)
@@ -408,7 +395,7 @@ class Vnc(
             t == 0 -> for (r in 0 until th) { var d = (ty + r) * lw + tx; for (k in 0 until tw) px[d++] = zcolore() }
             t == 1 -> riempi(tx, ty, tw, th, tavolozza[0])
             t < 128 -> {
-                val bit = if (nt == 2) 1 else if (nt <= 4) 2 else if (nt <= 16) 4 else throw VncErrore("Dati dello schermo non validi")
+                val bit = if (nt == 2) 1 else if (nt <= 4) 2 else if (nt <= 16) 4 else throw ErroreRemoto("Dati dello schermo non validi")
                 val masc = (1 shl bit) - 1
                 for (r in 0 until th) {
                     var d = (ty + r) * lw + tx; var b = 0; var resto = 0
@@ -425,7 +412,7 @@ class Vnc(
                     val c: Int; val l: Int
                     if (nt == 0) { c = zcolore(); l = zlungo() }
                     else { val i = zu8(); c = tavolozza[i and 127]; l = if (i and 128 != 0) zlungo() else 1 }
-                    if (k + l > tot) throw VncErrore("Dati dello schermo non validi")
+                    if (k + l > tot) throw ErroreRemoto("Dati dello schermo non validi")
                     var r = l
                     while (r > 0) {
                         val col = k % tw; val q = minOf(r, tw - col)
@@ -439,7 +426,7 @@ class Vnc(
     }
 
     private fun leggiCursore(px: Int, py: Int, w: Int, h: Int) {
-        if (w > 512 || h > 512) throw VncErrore("Puntatore non valido")
+        if (w > 512 || h > 512) throw ErroreRemoto("Puntatore non valido")
         val c = IntArray(w * h)
         val b = leggi(w * h * bpp)
         for (i in c.indices) c[i] = colore(b, i * bpp)

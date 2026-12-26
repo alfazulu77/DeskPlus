@@ -107,7 +107,7 @@ class MainActivity : Activity() {
         val nomi = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(ui.testo(p.titolo, 18f, ui.testo, true))
-            addView(ui.testo(p.host + if (p.porta == 5900) "" else ":${p.porta}", 13f, ui.tenue))
+            addView(ui.testo((if (p.rdp) "RDP · " else "VNC · ") + p.host + (if (p.porta == (if (p.rdp) 3389 else 5900)) "" else ":${p.porta}"), 13f, ui.tenue))
             addView(st)
         }
         val altro = ui.icona("⋮") {}
@@ -191,19 +191,46 @@ class MainActivity : Activity() {
         val uri = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         val nome = ui.campo("Es. PC mansarda", p.nome, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
         val host = ui.campo("Es. 192.168.1.20", p.host, uri)
-        val porta = ui.campo("5900", p.porta.toString(), InputType.TYPE_CLASS_NUMBER)
-        val pw = ui.campo(if (p.segreto.isEmpty()) "Password VNC" else "Lascia vuoto per non cambiarla", "",
+        val porta = ui.campo("Porta", p.porta.toString(), InputType.TYPE_CLASS_NUMBER)
+        val utente = ui.campo("Es. mario", p.utente, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+        var rdp = p.rdp
+        var misura = p.misura
+        val pw = ui.campo(if (p.segreto.isEmpty()) "Password" else "Lascia vuoto per non cambiarla", "",
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         val mac = ui.campo("Es. AA:BB:CC:DD:EE:FF", p.mac, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-        val leggero = CheckBox(this).apply { text = "Collegamento lento (meno colori)"; isChecked = p.leggero; setTextColor(ui.testo) }
+        val leggero = CheckBox(this).apply { text = "Collegamento lento"; isChecked = p.leggero; setTextColor(ui.testo) }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(ui.dp(22), ui.dp(8), ui.dp(22), ui.dp(8))
             fun voce(t: String, v: View) { addView(ui.testo(t, 13f, ui.tenue), ui.lp(top = 10)); addView(v, ui.lp(top = 4)) }
+            val soloRdp = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            val soloRdp2 = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            val tipi = ArrayList<TextView>()
+            fun tipo(si: Boolean) {
+                // la porta segue il tipo, ma solo se era quella solita
+                val solita = if (rdp) "3389" else "5900"
+                if (si != rdp && porta.text.toString() in listOf("", solita)) porta.setText(if (si) "3389" else "5900")
+                rdp = si
+                ui.imposta(tipi[0], si); ui.imposta(tipi[1], !si)
+                soloRdp.visibility = if (si) View.VISIBLE else View.GONE; soloRdp2.visibility = soloRdp.visibility
+            }
+            tipi.add(ui.chip("RDP (come da Windows)", rdp) { tipo(true) })
+            tipi.add(ui.chip("VNC", !rdp) { tipo(false) })
+            voce("Tipo", ui.riga(tipi[0], ui.spazio(tipi[1], 8)))
             voce("Nome", nome)
             voce("Indirizzo del PC", host)
             voce("Porta", porta)
+            soloRdp.addView(ui.testo("Utente del PC", 13f, ui.tenue), ui.lp(top = 10)); soloRdp.addView(utente, ui.lp(top = 4))
+            addView(soloRdp)
             voce("Password", pw)
+            soloRdp2.addView(ui.testo("Forma del desktop", 13f, ui.tenue), ui.lp(top = 10))
+            val forme = ArrayList<TextView>()
+            Misure.nomi.forEachIndexed { i, n ->
+                forme.add(ui.chip(n, misura == i) { misura = i; forme.forEachIndexed { j, v -> ui.imposta(v, i == j) } })
+            }
+            for (i in 0 until forme.size step 2) soloRdp2.addView(ui.riga(ui.peso(forme[i]), ui.peso(forme[i + 1], 8)), ui.lp(top = 6))
+            addView(soloRdp2)
+            tipo(rdp)
             voce("Indirizzo MAC, per accenderlo (facoltativo)", mac)
             addView(leggero, ui.lp(top = 10))
         }
@@ -214,8 +241,8 @@ class MainActivity : Activity() {
         d.show()
         // il controllo tiene aperta la finestra se qualcosa non va
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            var ind = host.text.toString().trim().removePrefix("vnc://").trimEnd('/')
-            var np = porta.text.toString().trim().ifEmpty { "5900" }.toIntOrNull()
+            var ind = host.text.toString().trim().removePrefix("vnc://").removePrefix("rdp://").trimEnd('/')
+            var np = porta.text.toString().trim().ifEmpty { if (rdp) "3389" else "5900" }.toIntOrNull()
             Regex("([^:]+):(\\d+)").matchEntire(ind)?.let { m -> ind = m.groupValues[1]; np = m.groupValues[2].toIntOrNull() }
             val tm = mac.text.toString().trim()
             val m = if (tm.isEmpty()) "" else Rete.mac(tm)
@@ -229,7 +256,8 @@ class MainActivity : Activity() {
                     val s = try { if (t.isEmpty()) p.segreto else Segreto.cifra(t) } catch (e: Exception) {
                         ui.avvisoLungo("Password non salvata: l'app la chiederà al collegamento"); ""
                     }
-                    archivio.salva(p.copy(nome = nome.text.toString().trim(), host = ind, porta = n, segreto = s, mac = m, leggero = leggero.isChecked))
+                    archivio.salva(p.copy(nome = nome.text.toString().trim(), host = ind, porta = n, rdp = rdp, utente = utente.text.toString().trim(), misura = misura,
+                        impronta = if (ind == p.host && n == p.porta) p.impronta else "", segreto = s, mac = m, leggero = leggero.isChecked))
                     if (ind != p.host) stati.remove(p.id)
                     d.dismiss(); aggiorna(); controlla()
                 }
@@ -258,7 +286,14 @@ class MainActivity : Activity() {
             }
         }, ui.lp(top = 6))
 
-        testo("Sul PC serve un server VNC. Quale, dipende dal tipo di sessione. Per scoprirlo, nel terminale del PC:")
+        titolo("RDP: se ti colleghi già da Windows")
+        testo("Se dal PC Windows usi «Connessione Desktop remoto» e vedi la finestra xrdp, sul mini PC non serve altro: scegli RDP e " +
+            "scrivi indirizzo, utente e password. Se li lasci vuoti compare la finestra di accesso.")
+        testo("Se xrdp non c'è ancora:")
+        comando("sudo apt install xrdp")
+        testo("Con xrdp di solito non puoi usare lo stesso utente anche davanti al monitor del PC nello stesso momento.")
+        titolo("VNC: per vedere lo schermo acceso sul monitor")
+        testo("Serve un server VNC. Quale, dipende dal tipo di sessione. Per scoprirlo, nel terminale del PC:")
         comando("echo \$XDG_SESSION_TYPE \$XDG_CURRENT_DESKTOP")
         titolo("Risponde «x11» (Mint, XFCE, MATE…)")
         comando("sudo apt install x11vnc")
@@ -268,14 +303,14 @@ class MainActivity : Activity() {
         titolo("Risponde «wayland» con KDE")
         testo("Installa Krfb (Condivisione del desktop), attiva la condivisione e l'accesso non sorvegliato con una password.")
         titolo("Risponde «wayland» con GNOME (Ubuntu)")
-        testo("La condivisione integrata usa RDP, che DeskPlus non gestisce. Serve TigerVNC 1.16 o più recente:")
+        testo("La condivisione integrata usa un RDP con accesso NLA, che DeskPlus non gestisce. Serve TigerVNC 1.16 o più recente:")
         comando("mkdir -p ~/.vnc && vncpasswd ~/.vnc/passwd")
         comando("w0vncserver -SecurityTypes VncAuth -PasswordFile ~/.vnc/passwd -RememberDisplayChoice Always")
         testo("La prima volta conferma sul PC quale schermo condividere.")
         titolo("Indirizzo e MAC del PC")
         comando("ip -br addr; ip -br link")
-        testo("La password VNC conta solo i primi 8 caratteri e il traffico non è cifrato: usala solo in casa o attraverso la VPN, " +
-            "senza aprire la porta 5900 sul router.")
+        testo("VNC non cifra il traffico e della password conta solo i primi 8 caratteri. Con RDP e con VNC collegati solo in casa " +
+            "o attraverso la VPN: non aprire le porte 3389 e 5900 sul router.")
         AlertDialog.Builder(this).setTitle("Prepara il PC Linux")
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("Chiudi", null).show()

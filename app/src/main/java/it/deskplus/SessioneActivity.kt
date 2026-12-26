@@ -35,7 +35,7 @@ class SessioneActivity : Activity(), SchermoPc.Comandi {
     private lateinit var riapri: TextView
     private lateinit var btnModo: TextView
 
-    @Volatile private var vnc: Vnc? = null
+    @Volatile private var remoto: Remoto? = null
     private var password = ""
     private var daSalvare = false
     private var dialogo: AlertDialog? = null
@@ -56,19 +56,19 @@ class SessioneActivity : Activity(), SchermoPc.Comandi {
         collega()
     }
 
-    override fun onStart() { super.onStart(); visibile = true; vnc?.mostra(true) }
+    override fun onStart() { super.onStart(); visibile = true; remoto?.mostra(true) }
 
     override fun onStop() {
         super.onStop()
         visibile = false
         if (::schermo.isInitialized) { schermo.lasciaTutto(); lasciaModificatori() }
-        vnc?.mostra(false)
+        remoto?.mostra(false)
     }
 
     override fun onDestroy() {
         super.onDestroy()
         dialogo?.dismiss()
-        val v = vnc; vnc = null
+        val v = remoto; remoto = null
         v?.chiudi()
     }
 
@@ -142,7 +142,7 @@ class SessioneActivity : Activity(), SchermoPc.Comandi {
     }
 
     private fun tasto(t: String, descrizione: String, click: () -> Unit): TextView = TextView(this).apply {
-        text = t; textSize = 13f; gravity = Gravity.CENTER; setTextColor(0xFFE8EEF5.toInt())
+        text = t; textSize = 12f; gravity = Gravity.CENTER; setTextColor(0xFFE8EEF5.toInt())
         maxLines = 1
         contentDescription = descrizione
         background = ui.tondo(TASTO, 10f)
@@ -223,32 +223,32 @@ class SessioneActivity : Activity(), SchermoPc.Comandi {
     // ------------------------------------------------------------------ comandi verso il PC
 
     override fun mouse(x: Int, y: Int, bottoni: Int) {
-        vnc?.mouse(x, y, bottoni)
+        remoto?.mouse(x, y, bottoni)
         if (bottoni != 0) dopoClic = true
         else if (dopoClic) { dopoClic = false; lasciaModificatori() }
     }
     private var dopoClic = false
 
     override fun premi(sim: Int) {
-        val v = vnc ?: return
+        val v = remoto ?: return
         v.tasto(sim, true); v.tasto(sim, false)
         lasciaModificatori()
     }
 
-    override fun tasto(sim: Int, giu: Boolean) { vnc?.tasto(sim, giu) }
+    override fun tasto(sim: Int, giu: Boolean) { remoto?.tasto(sim, giu) }
 
     private fun cambiaModificatore(s: Int) {
-        if (vnc == null) return
+        if (remoto == null) return
         val giu = premuti.add(s)
         if (!giu) premuti.remove(s)
-        vnc?.tasto(s, giu)
+        remoto?.tasto(s, giu)
         coloraModificatore(s)
     }
 
     private fun lasciaModificatori() {
         if (premuti.isEmpty()) return
         val l = premuti.toList(); premuti.clear()
-        l.reversed().forEach { vnc?.tasto(it, false); coloraModificatore(it) }
+        l.reversed().forEach { remoto?.tasto(it, false); coloraModificatore(it) }
     }
 
     private fun coloraModificatore(s: Int) {
@@ -265,38 +265,48 @@ class SessioneActivity : Activity(), SchermoPc.Comandi {
         premuti.clear(); modificatori.keys.forEach { coloraModificatore(it) }
         stato.text = "Collegamento a ${pc.titolo}…"
         stato.visibility = View.VISIBLE
-        var v: Vnc? = null
-        val ascolto = object : Vnc.Ascolto {
+        var v: Remoto? = null
+        val ascolto = object : Remoto.Ascolto {
             private var primo = true
             override fun dimensione(w: Int, h: Int) { schermo.nuovaDimensione(w, h) }
             override fun aggiornato(x: Int, y: Int, w: Int, h: Int) {
                 val c = v ?: return
                 schermo.aggiorna(c.pixel, c.larghezza, x, y, w, h)
-                if (primo) { primo = false; this@SessioneActivity.h.post { if (vnc === c) collegato() } }
+                if (primo) { primo = false; this@SessioneActivity.h.post { if (remoto === c) collegato() } }
             }
             override fun cursore(pixel: IntArray, w: Int, h: Int, px: Int, py: Int) { schermo.nuovoCursore(pixel, w, h, px, py) }
         }
-        val nuovo = Vnc(pc.host, pc.porta, password, pc.leggero, ascolto)
+        val nuovo = crea(ascolto)
         v = nuovo
-        vnc = nuovo
+        remoto = nuovo
         Thread({
             var err: Exception? = null
             try { nuovo.esegui() } catch (e: Exception) { err = e } catch (e: OutOfMemoryError) {
-                err = VncErrore("Lo schermo del PC è troppo grande per la memoria del telefono")
+                err = ErroreRemoto("Lo schermo del PC è troppo grande per la memoria del telefono")
             }
             val esito = err
-            h.post { if (vnc === nuovo && !isFinishing && !isDestroyed) { vnc = null; if (esito != null) caduto(esito) } }
-        }, "vnc").start()
+            h.post { if (remoto === nuovo && !isFinishing && !isDestroyed) { remoto = null; if (esito != null) caduto(esito) } }
+        }, "desktop").start()
+    }
+
+    private fun crea(ascolto: Remoto.Ascolto): Remoto {
+        if (!pc.rdp) return Vnc(pc.host, pc.porta, password, pc.leggero, ascolto)
+        val m = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION") windowManager.defaultDisplay.getRealMetrics(m)
+        val (w, h) = Misure.calcola(pc.misura, maxOf(m.widthPixels, m.heightPixels), minOf(m.widthPixels, m.heightPixels))
+        return Rdp(pc.host, pc.porta, pc.utente, password, w, h, pc.leggero, pc.impronta, ascolto)
     }
 
     private fun collegato() {
         stato.visibility = View.GONE
+        val i = (remoto as? Rdp)?.impronta ?: ""
+        if (i.isNotEmpty() && pc.impronta.isEmpty()) { pc = pc.copy(impronta = i); archivio.salva(pc) }
         if (daSalvare) {
             daSalvare = false
             try { pc = pc.copy(segreto = Segreto.cifra(password)); archivio.salva(pc) }
             catch (e: Exception) { ui.avviso("Password non salvata su questo telefono") }
         }
-        if (!visibile) vnc?.mostra(false)
+        if (!visibile) remoto?.mostra(false)
         if (!archivio.gestiVisti) gesti()
     }
 
@@ -304,7 +314,16 @@ class SessioneActivity : Activity(), SchermoPc.Comandi {
         schermo.lasciaTutto()
         stato.text = ""; stato.visibility = View.VISIBLE
         dialogo?.dismiss()
-        if (e is VncPassword) { chiediPassword(e.message ?: ""); return }
+        if (e is ErroreCertificato) {
+            dialogo = AlertDialog.Builder(this).setTitle(pc.titolo).setMessage(e.message)
+                .setPositiveButton("Accetta il nuovo") { _, _ ->
+                    pc = pc.copy(impronta = e.impronta); archivio.salva(pc); collega()
+                }
+                .setNegativeButton("Chiudi") { _, _ -> finish() }
+                .setCancelable(false).show()
+            return
+        }
+        if (e is ErrorePassword) { chiediPassword(e.message ?: ""); return }
         dialogo = AlertDialog.Builder(this).setTitle(pc.titolo).setMessage(e.message)
             .setPositiveButton("Riprova") { _, _ -> collega() }
             .setNegativeButton("Chiudi") { _, _ -> finish() }
@@ -331,13 +350,13 @@ class SessioneActivity : Activity(), SchermoPc.Comandi {
 
     private fun chiediChiusura() {
         dialogo?.dismiss()
-        dialogo = AlertDialog.Builder(this).setMessage("Scollegarsi da ${pc.titolo}?")
+        dialogo = AlertDialog.Builder(this).setMessage("Scollegarsi da ${pc.titolo}?" + if (pc.rdp) "\nI programmi aperti restano aperti sul PC." else "")
             .setPositiveButton("Scollega") { _, _ -> finish() }
             .setNegativeButton("Resta", null).show()
     }
 
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { if (vnc == null || stato.visibility == View.VISIBLE) finish() else chiediChiusura() }
+    override fun onBackPressed() { if (remoto == null || stato.visibility == View.VISIBLE) finish() else chiediChiusura() }
 
     companion object {
         private const val ID = "id"
